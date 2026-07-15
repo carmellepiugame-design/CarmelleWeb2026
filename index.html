@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Unity WebGL Player | Carmelle</title>
+    <link rel="shortcut icon" href="TemplateData/favicon.ico">
+    <link rel="stylesheet" href="TemplateData/style.css">
+
+    <!-- ⭐ CSS RESPONSIVE PARA FULLSCREEN ⭐ -->
+    <style>
+        /* --- RESET Y PANTALLA COMPLETA --- */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: black;
+        }
+
+        /* --- CONTENEDOR DEL JUEGO RESPONSIVE --- */
+        #unity-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: black;
+        }
+
+        /* --- CANVAS CON ASPECT RATIO PERFECTO (16:9) --- */
+        #unity-canvas {
+            width: 100%;
+            height: 100%;
+            max-width: calc(100vh * (16/9));
+            max-height: calc(100vw / (16/9));
+            display: block;
+        }
+
+        /* --- FULLSCREEN BUTTON MODERNO --- */
+        #unity-fullscreen-button {
+            width: 60px !important;
+            height: 60px !important;
+            background-size: contain !important;
+            background-repeat: no-repeat;
+            background-position: center;
+            cursor: pointer;
+
+            filter: drop-shadow(0 0 4px rgba(0,0,0,0.7));
+            transition: transform 0.2s ease, filter 0.2s ease;
+        }
+
+        #unity-fullscreen-button:hover {
+            transform: scale(1.15);
+            filter: drop-shadow(0 0 8px rgba(255,255,255,0.7));
+        }
+
+        /* --- OCULTAR LOGO DE UNITY SIN ROMPER NADA --- */
+        #unity-webgl-logo {
+            display: none !important;
+        }
+
+
+    </style>
+
+    <script src="https://cdn.jsdelivr.net/npm/web3@1.8.2/dist/web3.min.js"></script>
+    <script src="gameManagerABI.js"></script>
+    <script src="tokenABI.js"></script>
+
+</head>
+<body>
+    <div id="unity-container" class="unity-desktop">
+        <canvas id="unity-canvas"></canvas>
+
+        <div id="unity-loading-bar">
+            <div id="unity-logo"></div>
+            <div id="unity-progress-bar-empty">
+                <div id="unity-progress-bar-full"></div>
+            </div>
+        </div>
+
+        <div id="unity-warning"></div>
+
+        <div id="unity-footer">
+            <div id="unity-webgl-logo"></div>
+            <div id="unity-fullscreen-button"></div>
+            <div id="unity-build-title">Carmelle</div>
+        </div>
+    </div>
+
+    <script>
+        var container = document.querySelector("#unity-container");
+        var canvas = document.querySelector("#unity-canvas");
+        var loadingBar = document.querySelector("#unity-loading-bar");
+        var progressBarFull = document.querySelector("#unity-progress-bar-full");
+        var fullscreenButton = document.querySelector("#unity-fullscreen-button");
+        var warningBanner = document.querySelector("#unity-warning");
+
+        function unityShowBanner(msg, type) {
+            function updateBannerVisibility() {
+                warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+            }
+            var div = document.createElement('div');
+            div.innerHTML = msg;
+            warningBanner.appendChild(div);
+            div.style = type === 'error' ? 'background: red; padding: 10px;' : 'background: yellow; padding: 10px;';
+            if (type !== 'error') {
+                setTimeout(() => {
+                    warningBanner.removeChild(div);
+                    updateBannerVisibility();
+                }, 5000);
+            }
+            updateBannerVisibility();
+        }
+
+        var buildUrl = "Build";
+        var loaderUrl = buildUrl + "/CarmelleWeb.loader.js";
+        var config = {
+            dataUrl: buildUrl + "/CarmelleWeb.data",
+            frameworkUrl: buildUrl + "/CarmelleWeb.framework.js",
+            codeUrl: buildUrl + "/CarmelleWeb.wasm",
+            streamingAssetsUrl: "StreamingAssets",
+            companyName: "Cuquito Labs",
+            productName: "Carmelle",
+            productVersion: "1.0",
+            showBanner: unityShowBanner,
+        };
+
+        if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+            var meta = document.createElement('meta');
+            meta.name = 'viewport';
+            meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
+            document.getElementsByTagName('head')[0].appendChild(meta);
+            container.className = "unity-mobile";
+            canvas.className = "unity-mobile";
+            unityShowBanner('WebGL builds are not supported on mobile devices.');
+        }
+
+        loadingBar.style.display = "block";
+
+        const DIRECCION_DEL_CONTRATO_ENTRADA = '0x15556b037efE4CAf6f80a95Ad21618d61A8a651E';
+
+        const ABI_DEL_CONTRATO_ENTRADA = [
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "_amount", "type": "uint256" }
+        ],
+        "name": "depositTokens",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "enterGame",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "_score", "type": "uint256" }
+        ],
+        "name": "claimReward",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "_player", "type": "address" },
+            { "internalType": "uint256", "name": "_score", "type": "uint256" }
+        ],
+        "name": "rewardPlayer",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "_tokenAddress", "type": "address" },
+            { "internalType": "uint256", "name": "_entryFee", "type": "uint256" },
+            { "internalType": "uint256", "name": "_rewardMultiplier", "type": "uint256" }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            { "indexed": true, "internalType": "address", "name": "player", "type": "address" },
+            { "indexed": false, "internalType": "uint256", "name": "fee", "type": "uint256" }
+        ],
+        "name": "GameEntered",
+        "type": "event"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            { "indexed": true, "internalType": "address", "name": "player", "type": "address" },
+            { "indexed": false, "internalType": "uint256", "name": "score", "type": "uint256" },
+            { "indexed": false, "internalType": "uint256", "name": "rewardAmount", "type": "uint256" }
+        ],
+        "name": "RewardIssued",
+        "type": "event"
+    },
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "_fee", "type": "uint256" }
+        ],
+        "name": "setEntryFee",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "_multiplier", "type": "uint256" }
+        ],
+        "name": "setRewardMultiplier",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            { "indexed": true, "internalType": "address", "name": "owner", "type": "address" },
+            { "indexed": false, "internalType": "uint256", "name": "amount", "type": "uint256" }
+        ],
+        "name": "TokensDeposited",
+        "type": "event"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            { "indexed": true, "internalType": "address", "name": "owner", "type": "address" },
+            { "indexed": false, "internalType": "uint256", "name": "amount", "type": "uint256" }
+        ],
+        "name": "TokensWithdrawn",
+        "type": "event"
+    },
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "_amount", "type": "uint256" }
+        ],
+        "name": "withdrawTokens",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "entryFee",
+        "outputs": [
+            { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "owner",
+        "outputs": [
+            { "internalType": "address", "name": "", "type": "address" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "rewardMultiplier",
+        "outputs": [
+            { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "token",
+        "outputs": [
+            { "internalType": "contract IBEP20", "name": "", "type": "address" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    }
+];
+
+
+
+        const DIRECCION_DEL_CONTRATO_TOKEN = '0x9857006f7E7739Fd02048ac8cAd77C28BfFf80de';
+
+        const ABI_DEL_TOKEN = [
+    {
+        "inputs": [
+            { "internalType": "address", "name": "recipient", "type": "address" }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+    },
+    {
+        "inputs": [],
+        "name": "ECDSAInvalidSignature",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "length", "type": "uint256" }
+        ],
+        "name": "ECDSAInvalidSignatureLength",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "bytes32", "name": "s", "type": "bytes32" }
+        ],
+        "name": "ECDSAInvalidSignatureS",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "spender", "type": "address" },
+            { "internalType": "uint256", "name": "allowance", "type": "uint256" },
+            { "internalType": "uint256", "name": "needed", "type": "uint256" }
+        ],
+        "name": "ERC20InsufficientAllowance",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "sender", "type": "address" },
+            { "internalType": "uint256", "name": "balance", "type": "uint256" },
+            { "internalType": "uint256", "name": "needed", "type": "uint256" }
+        ],
+        "name": "ERC20InsufficientBalance",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "approver", "type": "address" }
+        ],
+        "name": "ERC20InvalidApprover",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "receiver", "type": "address" }
+        ],
+        "name": "ERC20InvalidReceiver",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "sender", "type": "address" }
+        ],
+        "name": "ERC20InvalidSender",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "spender", "type": "address" }
+        ],
+        "name": "ERC20InvalidSpender",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "uint256", "name": "deadline", "type": "uint256" }
+        ],
+        "name": "ERC2612ExpiredSignature",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "signer", "type": "address" },
+            { "internalType": "address", "name": "owner", "type": "address" }
+        ],
+        "name": "ERC2612InvalidSigner",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "account", "type": "address" },
+            { "internalType": "uint256", "name": "currentNonce", "type": "uint256" }
+        ],
+        "name": "InvalidAccountNonce",
+        "type": "error"
+    },
+    {
+        "inputs": [],
+        "name": "InvalidShortString",
+        "type": "error"
+    },
+    {
+        "inputs": [
+            { "internalType": "string", "name": "str", "type": "string" }
+        ],
+        "name": "StringTooLong",
+        "type": "error"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            { "indexed": true, "internalType": "address", "name": "owner", "type": "address" },
+            { "indexed": true, "internalType": "address", "name": "spender", "type": "address" },
+            { "indexed": false, "internalType": "uint256", "name": "value", "type": "uint256" }
+        ],
+        "name": "Approval",
+        "type": "event"
+    },
+    {
+        "anonymous": false,
+        "inputs": [],
+        "name": "EIP712DomainChanged",
+        "type": "event"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            { "indexed": true, "internalType": "address", "name": "from", "type": "address" },
+            { "indexed": true, "internalType": "address", "name": "to", "type": "address" },
+            { "indexed": false, "internalType": "uint256", "name": "value", "type": "uint256" }
+        ],
+        "name": "Transfer",
+        "type": "event"
+    },
+    {
+        "inputs": [],
+        "name": "DOMAIN_SEPARATOR",
+        "outputs": [
+            { "internalType": "bytes32", "name": "", "type": "bytes32" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "owner", "type": "address" },
+            { "internalType": "address", "name": "spender", "type": "address" }
+        ],
+        "name": "allowance",
+        "outputs": [
+            { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "spender", "type": "address" },
+            { "internalType": "uint256", "name": "value", "type": "uint256" }
+        ],
+        "name": "approve",
+        "outputs": [
+            { "internalType": "bool", "name": "", "type": "bool" }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "account", "type": "address" }
+        ],
+        "name": "balanceOf",
+        "outputs": [
+            { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "decimals",
+        "outputs": [
+            { "internalType": "uint8", "name": "", "type": "uint8" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "eip712Domain",
+        "outputs": [
+            { "internalType": "bytes1", "name": "fields", "type": "bytes1" },
+            { "internalType": "string", "name": "name", "type": "string" },
+            { "internalType": "string", "name": "version", "type": "string" },
+            { "internalType": "uint256", "name": "chainId", "type": "uint256" },
+            { "internalType": "address", "name": "verifyingContract", "type": "address" },
+            { "internalType": "bytes32", "name": "salt", "type": "bytes32" },
+            { "internalType": "uint256[]", "name": "extensions", "type": "uint256[]" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "name",
+        "outputs": [
+            { "internalType": "string", "name": "", "type": "string" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "owner", "type": "address" }
+        ],
+        "name": "nonces",
+        "outputs": [
+            { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "owner", "type": "address" },
+            { "internalType": "address", "name": "spender", "type": "address" },
+            { "internalType": "uint256", "name": "value", "type": "uint256" },
+            { "internalType": "uint256", "name": "deadline", "type": "uint256" },
+            { "internalType": "uint8", "name": "v", "type": "uint8" },
+            { "internalType": "bytes32", "name": "r", "type": "bytes32" },
+            { "internalType": "bytes32", "name": "s", "type": "bytes32" }
+        ],
+        "name": "permit",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "symbol",
+        "outputs": [
+            { "internalType": "string", "name": "", "type": "string" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "totalSupply",
+        "outputs": [
+            { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "to", "type": "address" },
+            { "internalType": "uint256", "name": "value", "type": "uint256" }
+        ],
+        "name": "transfer",
+        "outputs": [
+            { "internalType": "bool", "name": "", "type": "bool" }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            { "internalType": "address", "name": "from", "type": "address" },
+            { "internalType": "address", "name": "to", "type": "address" },
+            { "internalType": "uint256", "name": "value", "type": "uint256" }
+        ],
+        "name": "transferFrom",
+        "outputs": [
+            { "internalType": "bool", "name": "", "type": "bool" }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    }
+];
+
+
+var script = document.createElement("script");
+script.src = loaderUrl;
+
+script.onload = () => {
+    createUnityInstance(canvas, config, (progress) => {
+        progressBarFull.style.width = (100 * progress) + "%";
+    }).then((unityInstance) => {
+        loadingBar.style.display = "none";
+        fullscreenButton.onclick = () => unityInstance.SetFullscreen(1);
+
+        const web3 = new Web3(window.ethereum);
+
+        // ----------------------------
+        // Conectar billetera
+        // ----------------------------
+        async function conectarBilletera() {
+            try {
+                if (!window.ethereum) throw new Error("MetaMask no está disponible.");
+
+                const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                const userAddress = accounts[0];
+                console.log("Dirección conectada:", userAddress);
+
+                const contratoToken = new web3.eth.Contract(ABI_DEL_TOKEN, DIRECCION_DEL_CONTRATO_TOKEN);
+                const saldo = await contratoToken.methods.balanceOf(userAddress).call();
+                const saldoFormateado = web3.utils.fromWei(saldo, 'ether');
+
+                unityInstance.SendMessage('Canvas', 'RecibirDireccionWallet', `${userAddress},${saldoFormateado},${saldoFormateado}`);
+            } catch (error) {
+                console.error("Error al conectar MetaMask:", error);
+                unityInstance.SendMessage('Canvas', 'MostrarErrorConexion', 'Error de conexión con MetaMask');
+            }
+        }
+
+        // ----------------------------
+        // Aprobar tokens y entrar al juego
+        // ----------------------------
+        async function aprobarTokens(userAddress, entryFee) {
+            try {
+                const contratoToken = new web3.eth.Contract(ABI_DEL_TOKEN, DIRECCION_DEL_CONTRATO_TOKEN);
+                await contratoToken.methods.approve(DIRECCION_DEL_CONTRATO_ENTRADA, entryFee).send({ from: userAddress });
+                console.log("Aprobación exitosa");
+                await enterGame(userAddress);
+            } catch (error) {
+                console.error("Error al aprobar los tokens:", error);
+                unityInstance.SendMessage('Canvas', 'MostrarErrorConexion', 'Error al aprobar los tokens');
+            }
+        }
+
+        async function enterGame(userAddress) {
+            try {
+                const contratoEntrada = new web3.eth.Contract(ABI_DEL_CONTRATO_ENTRADA, DIRECCION_DEL_CONTRATO_ENTRADA);
+                const gasEstimate = await contratoEntrada.methods.enterGame().estimateGas({ from: userAddress });
+
+                await contratoEntrada.methods.enterGame().send({ from: userAddress, gas: gasEstimate });
+
+                console.log("Juego iniciado correctamente.");
+                unityInstance.SendMessage('Canvas', 'MostrarExitoConexion', 'Juego iniciado correctamente.');
+                unityInstance.SendMessage('Canvas', 'CambiarEscena');
+            } catch (error) {
+                console.error("Error al intentar entrar al juego:", error);
+                unityInstance.SendMessage('Canvas', 'MostrarErrorConexion', 'Error al intentar entrar al juego.');
+            }
+        }
+
+        async function conectarYEntrar() {
+            try {
+                if (!window.ethereum) throw new Error("MetaMask no está disponible.");
+
+                const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                const userAddress = accounts[0];
+
+                const contratoEntrada = new web3.eth.Contract(ABI_DEL_CONTRATO_ENTRADA, DIRECCION_DEL_CONTRATO_ENTRADA);
+                const entryFee = await contratoEntrada.methods.entryFee().call();
+
+                await aprobarTokens(userAddress, entryFee);
+            } catch (error) {
+                console.error("Error en conectarYEntrar:", error);
+                unityInstance.SendMessage('Canvas', 'MostrarErrorConexion', error.message);
+            }
+        }
+
+        // ----------------------------
+        // Cobrar / reclamar recompensas
+        // ----------------------------
+        async function reclamarRecompensa(score) {
+        try {
+            const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+            const userAddress = accounts[0];
+
+            const contratoEntrada = new web3.eth.Contract(
+                ABI_DEL_CONTRATO_ENTRADA,
+                DIRECCION_DEL_CONTRATO_ENTRADA
+            );
+
+            await contratoEntrada.methods.claimReward(score).send({
+                from: userAddress
+            });
+
+            console.log("Recompensa enviada correctamente.");
+
+            unityInstance.SendMessage('Canvas', 'MostrarExitoConexion', 'Reward sent!');
+            unityInstance.SendMessage('Canvas', 'CambiarEscena');
+
+        } catch (error) {
+            console.error("Error al reclamar recompensa:", error);
+            unityInstance.SendMessage('Canvas', 'MostrarErrorConexion', 'Error al cobrar recompensas');
+        }
+    }
+
+
+        // Función auxiliar que Unity puede llamar antes de reclamar la recompensa
+        function activarLlamadaDesdeJuego(origen) {
+            console.log("Llamada activada desde Unity:", origen);
+        }
+
+        // ----------------------------
+        // Exponer funciones a Unity
+        // ----------------------------
+        window.conectarBilletera = conectarBilletera;
+        window.conectarYEntrar = conectarYEntrar;
+        window.reclamarRecompensa = reclamarRecompensa;
+        window.activarLlamadaDesdeJuego = activarLlamadaDesdeJuego;
+
+
+        }); // createUnityInstance().then()
+        }; // script.onload
+
+        document.body.appendChild(script);
+
+</script>
+
+</body>
+</html>
